@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "546167051667",
+    "project_id": "pharmacore-40e5e",
+    "storage_bucket": "pharmacore-40e5e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:546167051667:android:1c30a6816577c33a4dc466",
+        "android_client_info": {
+          "package_name": "com.example.pharmacore_live"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC0HXNsGy-R9rciqaQPzETLgXHQcH8EVKw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

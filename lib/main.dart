@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'core/theme.dart';
-import 'features/dashboard/presentation/dashboard_screen.dart';
+import 'features/auth/presentation/auth_gate.dart';
 import 'providers.dart';
+import 'firebase_options.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
   runApp(const ProviderScope(child: PharmaCoreApp()));
 }
 
@@ -19,7 +27,7 @@ class PharmaCoreApp extends ConsumerWidget {
       theme: appTheme(Brightness.light),
       darkTheme: appTheme(Brightness.dark),
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-      home: const DashboardScreen(shopId: 'local'),
+      home: const AuthGate(),
     );
   }
 }

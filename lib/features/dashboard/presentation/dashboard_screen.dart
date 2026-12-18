@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
 import '../../../core/formatters.dart';
 import '../../../providers.dart';
 import '../domain/dashboard_models.dart';
@@ -11,13 +13,41 @@ const _canvas = Color(0xFFEAF0F5);
 const _teal = Color(0xFF075C59);
 const _green = Color(0xFF008768);
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key, required this.shopId});
   final String shopId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final summary = ref.watch(dashboardSummaryProvider(shopId));
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  bool _refreshing = false;
+
+  Future<void> _refreshFromFirebase() async {
+    setState(() => _refreshing = true);
+    try {
+      await ref.read(dashboardRepositoryProvider).refresh();
+      ref.invalidate(dashboardSummaryProvider(widget.shopId));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Dashboard refreshed from Firebase.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Refresh failed: $error')));
+      }
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = ref.watch(dashboardSummaryProvider(widget.shopId));
     final hidden = ref.watch(privacyModeProvider);
 
     return Scaffold(
@@ -43,13 +73,17 @@ class DashboardScreen extends ConsumerWidget {
                   _DashboardHeader(
                     wide: wide,
                     hidden: hidden,
+                    refreshing: _refreshing,
+                    onRefresh: _refreshFromFirebase,
                     onToggleSales: () =>
                         ref.read(privacyModeProvider.notifier).state = !hidden,
+                    onSignOut: () async => FirebaseAuth.instance.signOut(),
                   ),
                   const SizedBox(height: 22),
                   _MetricsGrid(summary: data, columns: columns, hidden: hidden),
                   const SizedBox(height: 24),
                   _NightDutySection(
+                    summary: data,
                     columns: constraints.maxWidth < 560 ? 1 : 2,
                     hidden: hidden,
                   ),
@@ -71,11 +105,17 @@ class _DashboardHeader extends StatelessWidget {
   const _DashboardHeader({
     required this.wide,
     required this.hidden,
+    required this.refreshing,
+    required this.onRefresh,
     required this.onToggleSales,
+    required this.onSignOut,
   });
   final bool wide;
   final bool hidden;
+  final bool refreshing;
+  final VoidCallback onRefresh;
   final VoidCallback onToggleSales;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -105,9 +145,25 @@ class _DashboardHeader extends StatelessWidget {
       alignment: wide ? WrapAlignment.end : WrapAlignment.start,
       children: [
         OutlinedButton.icon(
+          onPressed: refreshing ? null : onRefresh,
+          icon: refreshing
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh),
+          label: Text(refreshing ? 'Refreshing…' : 'Refresh'),
+        ),
+        OutlinedButton.icon(
           onPressed: onToggleSales,
           icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility),
           label: Text(hidden ? 'Show Sales' : 'Hide Sales'),
+        ),
+        OutlinedButton.icon(
+          onPressed: onSignOut,
+          icon: const Icon(Icons.logout),
+          label: const Text('Sign out'),
         ),
       ],
     );
@@ -366,9 +422,22 @@ class _DisabledResetBadge extends StatelessWidget {
 }
 
 class _NightDutySection extends StatelessWidget {
-  const _NightDutySection({required this.columns, required this.hidden});
+  const _NightDutySection({
+    required this.summary,
+    required this.columns,
+    required this.hidden,
+  });
+  final DashboardSummary summary;
   final int columns;
   final bool hidden;
+
+  String get _shiftWindow {
+    final start = DateTime.tryParse(summary.nightShiftStart ?? '');
+    final end = DateTime.tryParse(summary.nightShiftEnd ?? '');
+    if (start == null || end == null) return 'Current shift';
+    final time = DateFormat.jm();
+    return '${time.format(start.toLocal())} – ${time.format(end.toLocal())}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -412,8 +481,8 @@ class _NightDutySection extends StatelessWidget {
                     ),
                     Text(
                       compact
-                          ? 'Cashier & Admin Shift\n(4:00 PM – 9:00 AM) • Live Shift Tracking'
-                          : 'Cashier & Admin Shift (4:00 PM – 9:00 AM) • Live Shift Tracking',
+                          ? 'Live Shift\n($_shiftWindow)'
+                          : 'Live Shift ($_shiftWindow)',
                       style: TextStyle(
                         color: _muted,
                         fontSize: compact ? 10 : 13,
@@ -442,22 +511,30 @@ class _NightDutySection extends StatelessWidget {
             childAspectRatio: columns == 1 ? 2.1 : 3.12,
             children: [
               _MetricCard(
-                data: const _MetricData(
+                data: _MetricData(
                   'Night Sell',
-                  'Rs. 0',
+                  formatRs(summary.nightSell),
                   Icons.nightlight_round,
                 ),
                 hidden: hidden,
               ),
               _MetricCard(
-                data: const _MetricData(
+                data: _MetricData(
                   'Night Profit',
-                  'Rs. 0',
+                  formatRs(summary.nightProfit),
                   Icons.trending_up,
                   tone: _green,
-                  fill: Color(0xFFECF7F3),
+                  fill: const Color(0xFFECF7F3),
                 ),
                 hidden: hidden,
+              ),
+              _MetricCard(
+                data: _MetricData(
+                  'Night Invoices',
+                  '${summary.nightInvoices}',
+                  Icons.receipt_long_outlined,
+                ),
+                hidden: false,
               ),
             ],
           ),
